@@ -4,6 +4,8 @@
 
 Inspect SafeTensors, pickle opcodes, and checkpoint archives before model artifacts reach a loader.
 
+![tensorwarden cover](demo/cover.png)
+
 ![tensorwarden workbench](demo/dashboard.png)
 
 ## What ships
