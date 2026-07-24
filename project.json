@@ -1,0 +1,12 @@
+{
+  "name": "tensorwarden",
+  "tagline": "ML checkpoint supply-chain scanner",
+  "headline": "Weights should not execute code.",
+  "summary": "Inspect SafeTensors, pickle opcodes, and checkpoint archives before model artifacts reach a loader.",
+  "accent": "#ff8b6b",
+  "topics": "ml-security,safetensors,pytorch,pickle,supply-chain,model-security",
+  "sources": [
+    ["SafeTensors", "https://pytorch.org/projects/safetensors/"],
+    ["Hugging Face SafeTensors documentation", "https://huggingface.co/docs/safetensors/main/index"]
+  ]
+}
