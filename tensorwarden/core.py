@@ -5,9 +5,12 @@ import io
 import json
 import math
 import pickletools
+import re
 import struct
 import zipfile
 from pathlib import Path, PurePosixPath
+
+_WINDOWS_DRIVE_PREFIX = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 def _demo_artifacts() -> list[dict[str, str]]:
@@ -108,8 +111,17 @@ def _scan_zip(data: bytes) -> tuple[list[dict], dict]:
             for info in archive.infolist():
                 members += 1
                 expanded += info.file_size
-                path = PurePosixPath(info.filename)
-                if path.is_absolute() or ".." in path.parts:
+                # ZIP member names use "/" per spec, but zip-slip payloads
+                # routinely use "\" instead, since Windows extractors (and
+                # zipfile itself, when writing) treat backslash as a path
+                # separator too. PurePosixPath never splits on backslash, so
+                # a member like "..\\..\\outside.bin" or a drive-letter path
+                # like "C:\\Windows\\..." would parse as a single, harmless-
+                # looking path component and slip past an is_absolute()/".."
+                # check that only looks at forward slashes.
+                normalized = info.filename.replace("\\", "/")
+                path = PurePosixPath(normalized)
+                if path.is_absolute() or ".." in path.parts or _WINDOWS_DRIVE_PREFIX.match(info.filename):
                     findings.append(_finding("archive_path_traversal", "critical", "Archive member escapes the extraction root", info.filename))
                 if info.compress_size and info.file_size / info.compress_size > 200:
                     findings.append(_finding("extreme_compression_ratio", "high", "Archive member exceeds 200:1 expansion", info.filename))
