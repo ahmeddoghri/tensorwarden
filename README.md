@@ -13,7 +13,7 @@ Inspect SafeTensors, pickle opcodes, and checkpoint archives before model artifa
 - SafeTensors header, dtype, shape, offset, overlap, and duplicate-name checks
 - Static pickle opcode disassembly that never calls `pickle.load`
 - ZIP/PyTorch-like archive traversal, expansion-ratio, and nested-pickle checks
-- Real-file CLI scanner, JSON API, visual workbench, Docker, tests, and CI
+- Real-file CLI scanner, JSON API, visual workbench, Docker, tests
 
 ## Run it end to end
 
