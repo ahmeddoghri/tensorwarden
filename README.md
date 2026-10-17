@@ -1,5 +1,7 @@
 # tensorwarden
 
+[![tests](https://github.com/ahmeddoghri/tensorwarden/actions/workflows/tests.yml/badge.svg)](https://github.com/ahmeddoghri/tensorwarden/actions/workflows/tests.yml) [![case study](https://img.shields.io/badge/case%20study-adoghri.com-e0703e)](https://adoghri.com/project-57.html)
+
 **ML checkpoint supply-chain scanner.**
 
 Inspect SafeTensors, pickle opcodes, and checkpoint archives before model artifacts reach a loader.
