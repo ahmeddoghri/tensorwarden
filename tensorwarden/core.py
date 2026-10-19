@@ -30,6 +30,38 @@ def _demo_artifacts() -> list[dict[str, str]]:
 DEMO = {"artifacts": _demo_artifacts(), "max_bytes": 2_000_000}
 
 DANGEROUS_PICKLE_OPS = {"GLOBAL", "STACK_GLOBAL", "REDUCE", "BUILD", "OBJ", "INST", "EXT1", "EXT2", "EXT4", "PERSID", "BINPERSID"}
+
+# Every legitimate torch.save() checkpoint contains GLOBAL/REDUCE opcodes:
+# that is simply how a tensor is rebuilt on load. Treating them as critical
+# quarantines 100% of real PyTorch files, benign and malicious alike, which
+# makes the scanner useless rather than strict. These are the specific
+# symbols a plain checkpoint needs. The list is deliberately narrow and
+# fail-closed: anything not named here stays critical, including any other
+# symbol from these same modules.
+EXPECTED_CHECKPOINT_GLOBALS = frozenset({
+    "collections OrderedDict",
+    "torch._utils _rebuild_tensor_v2",
+    "torch._utils _rebuild_parameter",
+    "torch._utils _rebuild_sparse_tensor",
+    "torch.storage _load_from_bytes",
+    "torch FloatStorage",
+    "torch DoubleStorage",
+    "torch HalfStorage",
+    "torch BFloat16Storage",
+    "torch LongStorage",
+    "torch IntStorage",
+    "torch ShortStorage",
+    "torch CharStorage",
+    "torch ByteStorage",
+    "torch BoolStorage",
+})
+
+# Opcodes that only matter because of what they are paired with. REDUCE and
+# BUILD call whatever a GLOBAL just put on the stack, so they are reported at
+# the severity of the globals around them rather than on their own.
+# PERSID/BINPERSID are how torch references each tensor's storage record
+# inside the archive: one per tensor in every ordinary checkpoint.
+_CONTEXT_DEPENDENT_OPS = {"REDUCE", "BUILD", "OBJ", "INST", "PERSID", "BINPERSID"}
 DTYPE_BYTES = {"BOOL": 1, "U8": 1, "I8": 1, "I16": 2, "U16": 2, "F16": 2, "BF16": 2, "I32": 4, "U32": 4, "F32": 4, "I64": 8, "U64": 8, "F64": 8}
 
 
@@ -91,15 +123,50 @@ def _scan_safetensors(data: bytes) -> tuple[list[dict], dict]:
 def _scan_pickle(data: bytes, location: str = "") -> tuple[list[dict], dict]:
     findings = []
     opcodes = []
+    globals_seen: list[str] = []
+    unexpected_globals: list[str] = []
     try:
         for opcode, argument, position in pickletools.genops(data):
             opcodes.append(opcode.name)
-            if opcode.name in DANGEROUS_PICKLE_OPS:
-                detail = f"{opcode.name} {argument or ''}".strip()
-                findings.append(_finding("executable_pickle_opcode", "critical", detail, f"{location}@{position}"))
+            if opcode.name not in DANGEROUS_PICKLE_OPS:
+                continue
+            detail = f"{opcode.name} {argument or ''}".strip()
+            where = f"{location}@{position}"
+            if opcode.name in ("GLOBAL", "STACK_GLOBAL"):
+                symbol = str(argument or "").strip()
+                globals_seen.append(symbol)
+                if symbol in EXPECTED_CHECKPOINT_GLOBALS:
+                    findings.append(_finding(
+                        "expected_checkpoint_global", "info",
+                        f"{detail} (standard tensor-rebuild symbol)", where))
+                else:
+                    unexpected_globals.append(symbol)
+                    findings.append(_finding("executable_pickle_opcode", "critical", detail, where))
+            elif opcode.name in _CONTEXT_DEPENDENT_OPS:
+                # Pair it with the globals actually present in this pickle.
+                severity = "critical" if unexpected_globals else "info"
+                findings.append(_finding(
+                    "executable_pickle_opcode" if unexpected_globals else "expected_checkpoint_opcode",
+                    severity, detail, where))
+            else:
+                findings.append(_finding("executable_pickle_opcode", "critical", detail, where))
     except ValueError as error:
         findings.append(_finding("malformed_pickle", "high", str(error), location))
-    return findings, {"format": "pickle", "opcodes": len(opcodes), "dangerous_opcodes": sum(op in DANGEROUS_PICKLE_OPS for op in opcodes)}
+    # A pickle whose globals are all standard rebuild symbols gets no critical
+    # finding, so an ordinary checkpoint is not quarantined for existing.
+    if unexpected_globals:
+        findings = [
+            item if item["severity"] != "info" or item["code"] != "expected_checkpoint_opcode"
+            else {**item, "severity": "critical", "code": "executable_pickle_opcode"}
+            for item in findings
+        ]
+    return findings, {
+        "format": "pickle",
+        "opcodes": len(opcodes),
+        "dangerous_opcodes": sum(op in DANGEROUS_PICKLE_OPS for op in opcodes),
+        "globals": sorted(set(globals_seen)),
+        "unexpected_globals": sorted(set(unexpected_globals)),
+    }
 
 
 def _scan_zip(data: bytes) -> tuple[list[dict], dict]:
